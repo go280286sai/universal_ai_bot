@@ -1,0 +1,4 @@
+./chat_agent/src/files/database.db
+./chat_agent/src/files/chroma_langchain_db
+logs
+chat_agent/vectorizer.pkl

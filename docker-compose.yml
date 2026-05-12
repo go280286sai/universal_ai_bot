@@ -1,0 +1,89 @@
+version: '3.8'
+
+services:
+  web:
+    build: .
+    container_name: agent_nginx
+    volumes:
+      - ./logs:/var/log/nginx
+      - ./cache:/var/cache/nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    environment:
+      - NGINX_HOST=localhost
+      - NGINX_PORT=80
+    networks:
+      - proxy-network
+    depends_on:
+      - fastapi_server
+      - react_app
+      - golang_app
+
+  rabbitmq:
+    image: rabbitmq:4.3.0-rc.0-management
+    container_name: rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      - RABBITMQ_DEFAULT_USER=guest
+      - RABBITMQ_DEFAULT_PASS=guest
+    networks:
+      - proxy-network
+
+  fastapi_server:
+    build: ./chat_agent
+    container_name: chat_agent
+
+    volumes:
+      - ./chat_agent:/app
+
+    ports:
+      - "8000:8000"
+
+    networks:
+      - proxy-network
+
+    command: uvicorn main:app --host 0.0.0.0 --port 8000
+
+  # ReactJS приложение
+  react_app:
+    build: ./ui
+    container_name: react_app
+    command: npm start
+    volumes:
+      - ./ui:/usr/src/app/
+      - /usr/src/app/node_modules  # Том для node_modules
+    ports:
+      - "3000:3000"
+    environment:
+      - REACT_APP_API_URL=http://localhost:8000
+      - REACT_APP_WS_URL=ws://localhost:8000
+      - CHOKIDAR_USEPOLLING=true  # Для hot-reload в Docker
+    networks:
+      - proxy-network
+    restart: unless-stopped
+
+  # Golang приложение
+  golang_app:
+    build: ./web_scrapy  # Путь к папке с Go приложением
+    container_name: golang_app
+    command: ./main  # Или go run main.go, но лучше скомпилированный бинарник
+    volumes:
+      - ./web_scrapy:/usr/src/app/
+    ports:
+      - "5000:5000"
+    environment:
+      - GO_ENV=development
+      - DB_HOST=postgres
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+    networks:
+      - proxy-network
+    restart: unless-stopped
+    depends_on:
+      - rabbitmq
+
+networks:
+  proxy-network:
+    driver: bridge
